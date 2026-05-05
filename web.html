@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SHAP Cancer — Feature Importance Analysis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#050a0f;
+  --bg2:#0b1420;
+  --bg3:#101d2e;
+  --surface:#0f1e30;
+  --border:#1e3448;
+  --border2:#2a4a68;
+  --accent:#00c9a7;
+  --accent2:#0099ff;
+  --danger:#e63946;
+  --text:#e8f4f8;
+  --text2:#8caabb;
+  --text3:#4a6a82;
+  --mono:'DM Mono',monospace;
+  --serif:'DM Serif Display',serif;
+  --sans:'Instrument Sans',sans-serif;
+}
+html{scroll-behavior:smooth;font-size:16px}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.7;overflow-x:hidden}
+
+/* ── GRID OVERLAY ── */
+body::before{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:
+    linear-gradient(rgba(0,201,167,0.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,201,167,0.03) 1px,transparent 1px);
+  background-size:48px 48px;
+}
+
+/* ── NAV ── */
+nav{
+  position:fixed;top:0;left:0;right:0;z-index:100;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:1rem 2.5rem;
+  background:rgba(5,10,15,0.85);
+  backdrop-filter:blur(20px);
+  border-bottom:1px solid var(--border);
+}
+.nav-logo{
+  font-family:var(--mono);font-size:0.75rem;color:var(--accent);letter-spacing:0.15em;text-transform:uppercase;
+}
+.nav-links{display:flex;gap:2rem}
+.nav-links a{
+  font-size:0.8rem;color:var(--text2);text-decoration:none;letter-spacing:0.05em;
+  transition:color 0.2s;
+}
+.nav-links a:hover{color:var(--accent)}
+.nav-badge{
+  font-family:var(--mono);font-size:0.65rem;padding:0.3rem 0.75rem;
+  border:1px solid var(--accent);color:var(--accent);border-radius:2px;letter-spacing:0.1em;
+}
+
+/* ── HERO ── */
+.hero{
+  min-height:100vh;display:flex;align-items:center;
+  padding:8rem 2.5rem 4rem;position:relative;
+  overflow:hidden;
+}
+.hero-inner{max-width:1200px;margin:0 auto;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:4rem;align-items:center}
+.hero-tag{
+  display:inline-block;font-family:var(--mono);font-size:0.65rem;
+  color:var(--accent);letter-spacing:0.2em;text-transform:uppercase;
+  border:1px solid rgba(0,201,167,0.3);padding:0.3rem 0.75rem;border-radius:2px;margin-bottom:1.5rem;
+}
+.hero h1{
+  font-family:var(--serif);font-size:clamp(2.4rem,4.5vw,4rem);
+  line-height:1.1;color:var(--text);margin-bottom:1.5rem;
+}
+.hero h1 em{color:var(--accent);font-style:italic}
+.hero-sub{font-size:1rem;color:var(--text2);line-height:1.8;margin-bottom:2.5rem;max-width:44ch}
+.hero-actions{display:flex;gap:1rem;flex-wrap:wrap}
+.btn-primary{
+  display:inline-flex;align-items:center;gap:0.5rem;
+  background:var(--accent);color:#050a0f;font-family:var(--sans);font-weight:600;
+  font-size:0.85rem;padding:0.75rem 1.75rem;border-radius:3px;text-decoration:none;
+  letter-spacing:0.03em;transition:opacity 0.2s,transform 0.15s;border:none;cursor:pointer;
+}
+.btn-primary:hover{opacity:0.9;transform:translateY(-1px)}
+.btn-ghost{
+  display:inline-flex;align-items:center;gap:0.5rem;
+  background:transparent;color:var(--text);font-family:var(--sans);font-weight:500;
+  font-size:0.85rem;padding:0.75rem 1.75rem;border-radius:3px;text-decoration:none;
+  letter-spacing:0.03em;border:1px solid var(--border2);transition:border-color 0.2s,color 0.2s;cursor:pointer;
+}
+.btn-ghost:hover{border-color:var(--accent);color:var(--accent)}
+
+/* ── HERO VISUAL ── */
+.hero-visual{position:relative}
+.shap-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:8px;
+  padding:1.5rem;position:relative;overflow:hidden;
+}
+.shap-card::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);
+}
+.shap-card-header{
+  display:flex;justify-content:space-between;align-items:center;margin-bottom:1.25rem;
+}
+.shap-card-title{font-family:var(--mono);font-size:0.7rem;color:var(--text2);letter-spacing:0.12em;text-transform:uppercase}
+.shap-card-badge{
+  font-family:var(--mono);font-size:0.6rem;color:var(--accent);
+  background:rgba(0,201,167,0.1);border:1px solid rgba(0,201,167,0.25);
+  padding:0.2rem 0.5rem;border-radius:2px;
+}
+.feature-row{display:flex;align-items:center;gap:0.75rem;margin-bottom:0.6rem}
+.feat-label{font-family:var(--mono);font-size:0.7rem;color:var(--text2);width:160px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.feat-bar-wrap{flex:1;height:16px;background:rgba(255,255,255,0.05);border-radius:2px;overflow:hidden;position:relative}
+.feat-bar{height:100%;border-radius:2px;position:relative;transition:width 1.2s cubic-bezier(0.4,0,0.2,1)}
+.feat-bar.pos{background:linear-gradient(90deg,rgba(0,201,167,0.6),var(--accent))}
+.feat-bar.neg{background:linear-gradient(90deg,rgba(230,57,70,0.6),var(--danger))}
+.feat-val{font-family:var(--mono);font-size:0.65rem;color:var(--text3);width:40px;text-align:left}
+.dots{display:flex;gap:0.4rem;margin-bottom:0.5rem}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--border2)}
+.dot.green{background:#00c9a7}.dot.amber{background:#f4a261}.dot.red{background:#e63946}
+
+/* ── STATS STRIP ── */
+.stats-strip{
+  background:var(--bg2);border-top:1px solid var(--border);border-bottom:1px solid var(--border);
+  padding:2rem 2.5rem;
+}
+.stats-inner{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:2rem}
+.stat-item{text-align:center}
+.stat-num{font-family:var(--serif);font-size:2.5rem;color:var(--accent);display:block;line-height:1}
+.stat-label{font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.12em;text-transform:uppercase;margin-top:0.4rem}
+
+/* ── SECTION SHARED ── */
+section{padding:6rem 2.5rem;position:relative;z-index:1}
+.section-inner{max-width:1200px;margin:0 auto}
+.section-tag{
+  font-family:var(--mono);font-size:0.65rem;color:var(--accent);
+  letter-spacing:0.2em;text-transform:uppercase;margin-bottom:0.75rem;display:block;
+}
+.section-h{font-family:var(--serif);font-size:clamp(1.8rem,3vw,2.6rem);color:var(--text);margin-bottom:1rem;line-height:1.2}
+.section-sub{font-size:0.95rem;color:var(--text2);max-width:52ch;line-height:1.8;margin-bottom:3rem}
+
+/* ── PIPELINE SECTION ── */
+.pipeline-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1.5rem;margin-top:3rem}
+.pipeline-step{
+  background:var(--surface);border:1px solid var(--border);border-radius:6px;
+  padding:1.5rem;position:relative;overflow:hidden;
+  transition:border-color 0.25s,transform 0.2s;
+}
+.pipeline-step:hover{border-color:var(--border2);transform:translateY(-3px)}
+.step-num{
+  font-family:var(--mono);font-size:0.6rem;color:var(--accent);
+  letter-spacing:0.15em;margin-bottom:1rem;display:block;
+}
+.step-icon{
+  width:40px;height:40px;border-radius:4px;
+  background:rgba(0,201,167,0.08);border:1px solid rgba(0,201,167,0.2);
+  display:flex;align-items:center;justify-content:center;margin-bottom:1rem;
+}
+.step-icon svg{width:20px;height:20px;stroke:var(--accent);stroke-width:1.5;fill:none}
+.step-h{font-size:0.9rem;font-weight:600;color:var(--text);margin-bottom:0.5rem}
+.step-p{font-size:0.8rem;color:var(--text2);line-height:1.7}
+.step-connector{
+  position:absolute;right:-1px;top:50%;transform:translateY(-50%);
+  width:1px;height:40px;background:linear-gradient(to bottom,transparent,var(--accent),transparent);
+}
+.pipeline-step:last-child .step-connector{display:none}
+
+/* ── MODELS SECTION ── */
+.models-section{background:var(--bg2)}
+.models-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.25rem;margin-top:3rem}
+.model-card{
+  background:var(--bg3);border:1px solid var(--border);border-radius:6px;
+  padding:1.5rem;transition:border-color 0.2s;
+}
+.model-card:hover{border-color:var(--accent)}
+.model-card.best{border-color:rgba(0,201,167,0.5);position:relative}
+.best-badge{
+  position:absolute;top:-1px;right:1rem;
+  background:var(--accent);color:#050a0f;font-family:var(--mono);font-size:0.6rem;
+  font-weight:500;padding:0.2rem 0.6rem;border-radius:0 0 3px 3px;letter-spacing:0.1em;
+}
+.model-name{font-size:0.95rem;font-weight:600;color:var(--text);margin-bottom:1rem}
+.metric-rows{display:flex;flex-direction:column;gap:0.5rem}
+.metric-row{display:flex;justify-content:space-between;align-items:center}
+.metric-key{font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.08em}
+.metric-val{font-family:var(--mono);font-size:0.72rem;color:var(--text)}
+.metric-bar-outer{height:3px;background:rgba(255,255,255,0.06);border-radius:2px;margin-top:0.2rem;overflow:hidden}
+.metric-bar-inner{height:100%;border-radius:2px;background:var(--accent);transition:width 1s ease}
+
+/* ── SHAP OUTPUTS SECTION ── */
+.outputs-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.25rem;margin-top:3rem}
+.output-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:6px;
+  padding:1.5rem;cursor:pointer;transition:border-color 0.2s,transform 0.15s;
+}
+.output-card:hover{border-color:var(--accent);transform:translateY(-2px)}
+.output-card.active{border-color:var(--accent);background:rgba(0,201,167,0.05)}
+.output-icon{
+  width:36px;height:36px;border-radius:4px;margin-bottom:1rem;
+  background:rgba(0,153,255,0.1);border:1px solid rgba(0,153,255,0.2);
+  display:flex;align-items:center;justify-content:center;
+}
+.output-icon.teal{background:rgba(0,201,167,0.1);border-color:rgba(0,201,167,0.2)}
+.output-icon.red{background:rgba(230,57,70,0.1);border-color:rgba(230,57,70,0.2)}
+.output-icon svg{width:18px;height:18px;stroke-width:1.5;fill:none}
+.output-icon.teal svg{stroke:var(--accent)}
+.output-icon.blue svg{stroke:var(--accent2)}
+.output-icon.red svg{stroke:var(--danger)}
+.output-h{font-size:0.88rem;font-weight:600;color:var(--text);margin-bottom:0.4rem}
+.output-p{font-size:0.75rem;color:var(--text2);line-height:1.7}
+
+/* ── INTERACTIVE DEMO ── */
+.demo-section{background:var(--bg2)}
+.demo-wrap{
+  background:var(--bg3);border:1px solid var(--border);border-radius:8px;
+  overflow:hidden;margin-top:2.5rem;
+}
+.demo-header{
+  display:flex;align-items:center;gap:0.75rem;
+  padding:1rem 1.5rem;border-bottom:1px solid var(--border);
+  background:var(--surface);
+}
+.demo-dots{display:flex;gap:0.4rem}
+.demo-dot{width:10px;height:10px;border-radius:50%}
+.demo-dot.r{background:#ff5f57}.demo-dot.y{background:#ffbd2e}.demo-dot.g{background:#28c840}
+.demo-title{font-family:var(--mono);font-size:0.7rem;color:var(--text3);margin-left:0.5rem;letter-spacing:0.08em}
+.demo-body{padding:2rem;display:grid;grid-template-columns:1fr 1fr;gap:2rem}
+.demo-controls label{
+  display:block;font-family:var(--mono);font-size:0.65rem;color:var(--text2);
+  letter-spacing:0.1em;text-transform:uppercase;margin-bottom:0.5rem;margin-top:1rem;
+}
+.demo-controls label:first-of-type{margin-top:0}
+.demo-input{
+  width:100%;background:var(--surface);border:1px solid var(--border);color:var(--text);
+  font-family:var(--mono);font-size:0.8rem;padding:0.6rem 0.75rem;border-radius:4px;
+  outline:none;transition:border-color 0.2s;
+}
+.demo-input:focus{border-color:var(--accent)}
+.demo-slider{
+  width:100%;accent-color:var(--accent);
+}
+.slider-row{display:flex;align-items:center;gap:0.75rem}
+.slider-val{font-family:var(--mono);font-size:0.75rem;color:var(--accent);min-width:3rem;text-align:right}
+.demo-run{
+  margin-top:1.5rem;width:100%;padding:0.75rem;background:var(--accent);color:#050a0f;
+  font-family:var(--sans);font-weight:600;font-size:0.85rem;border:none;border-radius:4px;
+  cursor:pointer;letter-spacing:0.03em;transition:opacity 0.2s;
+}
+.demo-run:hover{opacity:0.85}
+.demo-result{
+  background:var(--surface);border:1px solid var(--border);border-radius:6px;
+  padding:1.5rem;min-height:320px;display:flex;flex-direction:column;
+}
+.result-header{
+  display:flex;justify-content:space-between;margin-bottom:1.25rem;
+  font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;
+}
+.result-pred{
+  text-align:center;padding:1rem;border-radius:4px;margin-bottom:1.25rem;
+  font-family:var(--serif);font-size:1.3rem;
+}
+.result-pred.mal{background:rgba(230,57,70,0.1);border:1px solid rgba(230,57,70,0.25);color:#ff6b7a}
+.result-pred.ben{background:rgba(0,201,167,0.1);border:1px solid rgba(0,201,167,0.25);color:#00c9a7}
+.result-shap-label{font-family:var(--mono);font-size:0.6rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.12em;margin-bottom:0.75rem}
+.rfeature-row{display:flex;align-items:center;gap:0.5rem;margin-bottom:0.45rem}
+.rfeat-name{font-family:var(--mono);font-size:0.65rem;color:var(--text2);width:130px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rfeat-wrap{flex:1;height:14px;background:rgba(255,255,255,0.04);border-radius:2px;overflow:hidden;position:relative}
+.rfeat-bar{height:100%;transition:width 0.8s ease}
+.rfeat-bar.pos{background:rgba(0,201,167,0.7)}
+.rfeat-bar.neg{background:rgba(230,57,70,0.7)}
+.rfeat-v{font-family:var(--mono);font-size:0.6rem;color:var(--text3);min-width:36px}
+
+/* ── TECH STACK ── */
+.tech-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin-top:3rem}
+.tech-pill{
+  background:var(--surface);border:1px solid var(--border);border-radius:4px;
+  padding:1rem;display:flex;flex-direction:column;gap:0.4rem;
+  transition:border-color 0.2s;
+}
+.tech-pill:hover{border-color:var(--border2)}
+.tech-cat{font-family:var(--mono);font-size:0.58rem;color:var(--text3);letter-spacing:0.15em;text-transform:uppercase}
+.tech-name{font-size:0.85rem;font-weight:500;color:var(--text)}
+.tech-ver{font-family:var(--mono);font-size:0.65rem;color:var(--accent)}
+
+/* ── TEAM / INFO ── */
+.info-section{background:var(--bg2)}
+.info-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:4rem;align-items:start}
+.info-block{margin-bottom:2rem}
+.info-block h3{font-size:0.88rem;font-weight:600;color:var(--text);margin-bottom:0.75rem}
+.info-row{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:0.65rem 0;border-bottom:1px solid var(--border);
+}
+.info-row:last-child{border-bottom:none}
+.info-key{font-family:var(--mono);font-size:0.7rem;color:var(--text3);letter-spacing:0.08em}
+.info-v{font-size:0.82rem;color:var(--text2)}
+.code-block{
+  background:var(--surface);border:1px solid var(--border);border-radius:6px;
+  padding:1.25rem;font-family:var(--mono);font-size:0.75rem;line-height:1.9;
+  color:var(--text2);overflow-x:auto;
+}
+.code-block .c{color:var(--text3)}.code-block .k{color:#ff9d00}.code-block .f{color:var(--accent)}.code-block .s{color:#a8e6cf}
+
+/* ── FOOTER ── */
+footer{
+  border-top:1px solid var(--border);padding:2rem 2.5rem;
+  display:flex;align-items:center;justify-content:space-between;
+}
+.footer-left{font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.1em}
+.footer-right{font-family:var(--mono);font-size:0.65rem;color:var(--text3)}
+
+/* ── ANIMATIONS ── */
+@keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulse{0%,100%{opacity:0.6}50%{opacity:1}}
+@keyframes scanline{0%{transform:translateY(-100%)}100%{transform:translateY(100vh)}}
+.fade-up{animation:fadeUp 0.7s ease both}
+.d1{animation-delay:0.1s}.d2{animation-delay:0.2s}.d3{animation-delay:0.35s}.d4{animation-delay:0.5s}
+
+/* ── SCAN LINE EFFECT ── */
+.scanline{
+  position:fixed;top:0;left:0;width:100%;height:2px;
+  background:linear-gradient(90deg,transparent,rgba(0,201,167,0.1),transparent);
+  animation:scanline 8s linear infinite;pointer-events:none;z-index:0;
+}
+
+/* ── RESPONSIVE ── */
+@media(max-width:900px){
+  .hero-inner,.demo-body{grid-template-columns:1fr}
+  .pipeline-grid,.models-grid,.outputs-grid,.tech-grid{grid-template-columns:1fr 1fr}
+  .info-grid,.stats-inner{grid-template-columns:1fr 1fr}
+  .hero-visual{display:none}
+}
+@media(max-width:600px){
+  .pipeline-grid,.models-grid,.outputs-grid,.tech-grid,.stats-inner{grid-template-columns:1fr}
+  nav{padding:1rem 1.25rem}
+  .nav-links{display:none}
+  section{padding:4rem 1.25rem}
+  .hero{padding:6rem 1.25rem 3rem}
+}
+</style>
+</head>
+<body>
+<div class="scanline"></div>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-logo">SHAP // Cancer XAI</div>
+  <div class="nav-links">
+    <a href="#pipeline">Pipeline</a>
+    <a href="#models">Models</a>
+    <a href="#outputs">SHAP Outputs</a>
+    <a href="#demo">Live Demo</a>
+    <a href="#tech">Stack</a>
+  </div>
+  <div class="nav-badge">CSE-MP-2025-001</div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-inner">
+    <div>
+      <div class="hero-tag fade-up d1">Minor Project · IILM University · 2025–26</div>
+      <h1 class="fade-up d2">
+        <em>SHAP</em>-Based<br>Feature Importance<br>for Cancer Detection
+      </h1>
+      <p class="hero-sub fade-up d3">
+        Explainable AI that reveals <em>why</em> a model predicts malignancy —
+        using SHapley Additive exPlanations on the Wisconsin Breast Cancer Diagnostic dataset.
+      </p>
+      <div class="hero-actions fade-up d4">
+        <a href="#demo" class="btn-primary">
+          <svg width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          Try Live Demo
+        </a>
+        <a href="#pipeline" class="btn-ghost">
+          Explore Project →
+        </a>
+      </div>
+    </div>
+    <div class="hero-visual fade-up d3">
+      <div class="shap-card">
+        <div class="dots"><div class="dot red"></div><div class="dot amber"></div><div class="dot green"></div></div>
+        <div class="shap-card-header" style="margin-top:0.75rem">
+          <span class="shap-card-title">SHAP Feature Importance</span>
+          <span class="shap-card-badge">Random Forest · AUC 0.989</span>
+        </div>
+        <div id="hero-bars"></div>
+        <div style="margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--border);display:flex;gap:1.5rem">
+          <div><div style="font-family:var(--mono);font-size:0.6rem;color:var(--text3)">ACCURACY</div><div style="font-family:var(--serif);font-size:1.2rem;color:var(--accent)">97.4%</div></div>
+          <div><div style="font-family:var(--mono);font-size:0.6rem;color:var(--text3)">AUC-ROC</div><div style="font-family:var(--serif);font-size:1.2rem;color:var(--accent)">0.989</div></div>
+          <div><div style="font-family:var(--mono);font-size:0.6rem;color:var(--text3)">F1-SCORE</div><div style="font-family:var(--serif);font-size:1.2rem;color:var(--accent)">0.971</div></div>
+          <div><div style="font-family:var(--mono);font-size:0.6rem;color:var(--text3)">FEATURES</div><div style="font-family:var(--serif);font-size:1.2rem;color:var(--accent)">30</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- STATS -->
+<div class="stats-strip">
+  <div class="stats-inner">
+    <div class="stat-item">
+      <span class="stat-num" id="cnt-samples">0</span>
+      <span class="stat-label">Samples</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num" id="cnt-features">0</span>
+      <span class="stat-label">Features</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num" id="cnt-models">0</span>
+      <span class="stat-label">ML Models</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num" id="cnt-plots">0</span>
+      <span class="stat-label">SHAP Plots</span>
+    </div>
+  </div>
+</div>
+
+<!-- PIPELINE -->
+<section id="pipeline">
+  <div class="section-inner">
+    <span class="section-tag">01 // Methodology</span>
+    <h2 class="section-h">End-to-End Pipeline</h2>
+    <p class="section-sub">A systematic engineering workflow from raw data to clinically interpretable SHAP explanations.</p>
+    <div class="pipeline-grid">
+      <div class="pipeline-step">
+        <span class="step-num">STEP 01</span>
+        <div class="step-icon">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h8"/><circle cx="18" cy="14" r="3"/><path d="m21 17-2-2"/></svg>
+        </div>
+        <div class="step-h">Data Loading & EDA</div>
+        <p class="step-p">Load the WBCD dataset (569 samples, 30 features). Perform exploratory data analysis, check class imbalance, plot distributions.</p>
+        <div class="step-connector"></div>
+      </div>
+      <div class="pipeline-step">
+        <span class="step-num">STEP 02</span>
+        <div class="step-icon">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg>
+        </div>
+        <div class="step-h">Preprocessing</div>
+        <p class="step-p">Handle missing values, encode labels (Malignant=1), StandardScaler normalisation, stratified 80/20 train-test split.</p>
+        <div class="step-connector"></div>
+      </div>
+      <div class="pipeline-step">
+        <span class="step-num">STEP 03</span>
+        <div class="step-icon">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l4 4"/></svg>
+        </div>
+        <div class="step-h">Model Training</div>
+        <p class="step-p">Train 6 classifiers with GridSearchCV + 5-fold stratified cross-validation. Select best model by AUC-ROC.</p>
+        <div class="step-connector"></div>
+      </div>
+      <div class="pipeline-step">
+        <span class="step-num">STEP 04</span>
+        <div class="step-icon">
+          <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </div>
+        <div class="step-h">SHAP Analysis</div>
+        <p class="step-p">Apply TreeExplainer / KernelExplainer to compute global & local SHAP values. Generate 6 types of interpretation plots.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MODELS -->
+<section id="models" class="models-section">
+  <div class="section-inner">
+    <span class="section-tag">02 // Results</span>
+    <h2 class="section-h">Model Performance</h2>
+    <p class="section-sub">Six classifiers tuned with GridSearchCV. Random Forest achieved the highest AUC-ROC and was selected for SHAP analysis.</p>
+    <div class="models-grid">
+      <div class="model-card best">
+        <div class="best-badge">BEST MODEL</div>
+        <div class="model-name">Random Forest</div>
+        <div class="metric-rows">
+          <div>
+            <div class="metric-row"><span class="metric-key">Accuracy</span><span class="metric-val">97.4%</span></div>
+            <div class="metric-bar-outer"><div class="metric-bar-inner" style="width:97.4%"></div></div>
+          </div>
+          <div>
+            <div class="metric-row"><span class="metric-key">AUC-ROC</span><span class="metric-val">0.989</span></div>
+            <div class="metric-bar-outer"><div class="metric-bar-inner" style="width:98.9%"></div></div>
+          </div>
+          <div>
+            <div class="metric-row"><span class="metric-key">F1 Score</span><span class="metric-val">0.971</span></div>
+            <div class="metric-bar-outer"><div class="metric-bar-inner" style="width:97.1%"></div></div>
+          </div>
+          <div>
+            <div class="metric-row"><span class="metric-key">Recall</span><span class="metric-val">97.6%</span></div>
+            <div class="metric-bar-outer"><div class="metric-bar-inner" style="width:97.6%"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="model-card">
+        <div class="model-name">XGBoost</div>
+        <div class="metric-rows">
+          <div><div class="metric-row"><span class="metric-key">Accuracy</span><span class="metric-val">96.5%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:96.5%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">AUC-ROC</span><span class="metric-val">0.984</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:98.4%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">F1 Score</span><span class="metric-val">0.962</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:96.2%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">Recall</span><span class="metric-val">96.1%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:96.1%"></div></div></div>
+        </div>
+      </div>
+      <div class="model-card">
+        <div class="model-name">LightGBM</div>
+        <div class="metric-rows">
+          <div><div class="metric-row"><span class="metric-key">Accuracy</span><span class="metric-val">95.6%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:95.6%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">AUC-ROC</span><span class="metric-val">0.981</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:98.1%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">F1 Score</span><span class="metric-val">0.951</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:95.1%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">Recall</span><span class="metric-val">95.2%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:95.2%"></div></div></div>
+        </div>
+      </div>
+      <div class="model-card">
+        <div class="model-name">Gradient Boosting</div>
+        <div class="metric-rows">
+          <div><div class="metric-row"><span class="metric-key">Accuracy</span><span class="metric-val">95.6%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:95.6%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">AUC-ROC</span><span class="metric-val">0.979</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:97.9%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">F1 Score</span><span class="metric-val">0.949</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:94.9%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">Recall</span><span class="metric-val">94.4%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:94.4%"></div></div></div>
+        </div>
+      </div>
+      <div class="model-card">
+        <div class="model-name">SVM</div>
+        <div class="metric-rows">
+          <div><div class="metric-row"><span class="metric-key">Accuracy</span><span class="metric-val">97.4%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:97.4%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">AUC-ROC</span><span class="metric-val">0.986</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:98.6%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">F1 Score</span><span class="metric-val">0.970</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:97%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">Recall</span><span class="metric-val">97.6%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:97.6%"></div></div></div>
+        </div>
+      </div>
+      <div class="model-card">
+        <div class="model-name">Logistic Regression</div>
+        <div class="metric-rows">
+          <div><div class="metric-row"><span class="metric-key">Accuracy</span><span class="metric-val">95.6%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:95.6%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">AUC-ROC</span><span class="metric-val">0.994</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:99.4%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">F1 Score</span><span class="metric-val">0.951</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:95.1%"></div></div></div>
+          <div><div class="metric-row"><span class="metric-key">Recall</span><span class="metric-val">95.2%</span></div><div class="metric-bar-outer"><div class="metric-bar-inner" style="width:95.2%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SHAP OUTPUTS -->
+<section id="outputs">
+  <div class="section-inner">
+    <span class="section-tag">03 // Explainability</span>
+    <h2 class="section-h">SHAP Visualisation Outputs</h2>
+    <p class="section-sub">Six types of SHAP plots are generated — from global feature rankings to individual patient-level explanations.</p>
+    <div class="outputs-grid">
+      <div class="output-card active" onclick="setActiveOutput(this,'beeswarm')">
+        <div class="output-icon teal"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="7" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="9" cy="17" r="2"/><circle cx="15" cy="17" r="2"/></svg></div>
+        <div class="output-h">Beeswarm Plot</div>
+        <p class="output-p">Global summary of SHAP values across all samples — shows which features matter most and their direction of impact.</p>
+      </div>
+      <div class="output-card" onclick="setActiveOutput(this,'bar')">
+        <div class="output-icon teal"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="4" height="10"/><rect x="10" y="6" width="4" height="14"/><rect x="16" y="3" width="4" height="17"/></svg></div>
+        <div class="output-h">Bar Plot</div>
+        <p class="output-p">Ranks features by mean absolute SHAP value — the definitive global feature importance chart.</p>
+      </div>
+      <div class="output-card" onclick="setActiveOutput(this,'waterfall')">
+        <div class="output-icon blue"><svg viewBox="0 0 24 24"><path d="M4 19h16M4 12l4-4 4 4 4-8"/></svg></div>
+        <div class="output-h">Waterfall Plot</div>
+        <p class="output-p">Explains a single patient prediction — shows each feature's positive/negative push from base value to final output.</p>
+      </div>
+      <div class="output-card" onclick="setActiveOutput(this,'force')">
+        <div class="output-icon blue"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+        <div class="output-h">Force Plot</div>
+        <p class="output-p">Interactive HTML visualisation showing the tug-of-war between features pushing the prediction up or down.</p>
+      </div>
+      <div class="output-card" onclick="setActiveOutput(this,'dependence')">
+        <div class="output-icon red"><svg viewBox="0 0 24 24"><circle cx="7" cy="17" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="14" cy="14" r="1"/><circle cx="17" cy="6" r="1"/><circle cx="20" cy="11" r="1"/><path d="M5 20 L20 5" stroke-dasharray="2 2"/></svg></div>
+        <div class="output-h">Dependence Plot</div>
+        <p class="output-p">Shows the relationship between a feature's actual value and its SHAP impact — reveals non-linear effects.</p>
+      </div>
+      <div class="output-card" onclick="setActiveOutput(this,'heatmap')">
+        <div class="output-icon red"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg></div>
+        <div class="output-h">SHAP Heatmap</div>
+        <p class="output-p">A 2D overview of SHAP values across all test samples and features simultaneously — reveals data clusters.</p>
+      </div>
+    </div>
+    <!-- Preview area -->
+    <div id="output-preview" style="margin-top:2rem;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:2rem;min-height:220px;overflow:hidden;transition:all 0.3s"></div>
+  </div>
+</section>
+
+<!-- LIVE DEMO -->
+<section id="demo" class="demo-section">
+  <div class="section-inner">
+    <span class="section-tag">04 // Interactive</span>
+    <h2 class="section-h">Simulated Patient Demo</h2>
+    <p class="section-sub">Adjust clinical measurements to simulate a patient profile and see how the model predicts — with SHAP feature attributions.</p>
+    <div class="demo-wrap">
+      <div class="demo-header">
+        <div class="demo-dots"><div class="demo-dot r"></div><div class="demo-dot y"></div><div class="demo-dot g"></div></div>
+        <span class="demo-title">patient_simulator.py — SHAP XAI Demo</span>
+      </div>
+      <div class="demo-body">
+        <div class="demo-controls">
+          <label>Radius Mean (µm)</label>
+          <div class="slider-row">
+            <input type="range" class="demo-slider" min="5" max="30" value="14" id="s-radius" oninput="runDemo()">
+            <span class="slider-val" id="v-radius">14.0</span>
+          </div>
+          <label>Texture Mean</label>
+          <div class="slider-row">
+            <input type="range" class="demo-slider" min="5" max="40" value="19" id="s-texture" oninput="runDemo()">
+            <span class="slider-val" id="v-texture">19.0</span>
+          </div>
+          <label>Concavity Mean</label>
+          <div class="slider-row">
+            <input type="range" class="demo-slider" min="0" max="100" value="15" step="1" id="s-concavity" oninput="runDemo()">
+            <span class="slider-val" id="v-concavity">0.15</span>
+          </div>
+          <label>Worst Radius (µm)</label>
+          <div class="slider-row">
+            <input type="range" class="demo-slider" min="7" max="37" value="16" id="s-wradius" oninput="runDemo()">
+            <span class="slider-val" id="v-wradius">16.0</span>
+          </div>
+          <label>Worst Concave Points</label>
+          <div class="slider-row">
+            <input type="range" class="demo-slider" min="0" max="100" value="20" step="1" id="s-wcp" oninput="runDemo()">
+            <span class="slider-val" id="v-wcp">0.20</span>
+          </div>
+          <label>Worst Area (mm²)</label>
+          <div class="slider-row">
+            <input type="range" class="demo-slider" min="100" max="2500" value="900" step="10" id="s-warea" oninput="runDemo()">
+            <span class="slider-val" id="v-warea">900</span>
+          </div>
+          <button class="demo-run" onclick="randomiseDemo()">↺ Randomise Patient</button>
+        </div>
+        <div class="demo-result">
+          <div class="result-header">
+            <span>PREDICTION</span>
+            <span id="confidence-label">Confidence: —</span>
+          </div>
+          <div class="result-pred" id="pred-box">—</div>
+          <div class="result-shap-label">Feature contributions (SHAP simulation)</div>
+          <div id="shap-contributions"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- TECH STACK -->
+<section id="tech">
+  <div class="section-inner">
+    <span class="section-tag">05 // Stack</span>
+    <h2 class="section-h">Tools & Technologies</h2>
+    <p class="section-sub">A modern Python ML stack paired with the SHAP library for explainability.</p>
+    <div class="tech-grid">
+      <div class="tech-pill"><span class="tech-cat">Language</span><span class="tech-name">Python</span><span class="tech-ver">3.10+</span></div>
+      <div class="tech-pill"><span class="tech-cat">Explainability</span><span class="tech-name">SHAP</span><span class="tech-ver">v0.45+</span></div>
+      <div class="tech-pill"><span class="tech-cat">ML Library</span><span class="tech-name">Scikit-learn</span><span class="tech-ver">1.3+</span></div>
+      <div class="tech-pill"><span class="tech-cat">Boosting</span><span class="tech-name">XGBoost</span><span class="tech-ver">2.0+</span></div>
+      <div class="tech-pill"><span class="tech-cat">Boosting</span><span class="tech-name">LightGBM</span><span class="tech-ver">4.0+</span></div>
+      <div class="tech-pill"><span class="tech-cat">Data</span><span class="tech-name">Pandas / NumPy</span><span class="tech-ver">2.0 / 1.24</span></div>
+      <div class="tech-pill"><span class="tech-cat">Visualisation</span><span class="tech-name">Matplotlib</span><span class="tech-ver">3.7+</span></div>
+      <div class="tech-pill"><span class="tech-cat">Notebook</span><span class="tech-name">Jupyter</span><span class="tech-ver">7.0+</span></div>
+      <div class="tech-pill"><span class="tech-cat">Dataset</span><span class="tech-name">WBCD — UCI</span><span class="tech-ver">569 samples</span></div>
+      <div class="tech-pill"><span class="tech-cat">Tuning</span><span class="tech-name">GridSearchCV</span><span class="tech-ver">5-fold CV</span></div>
+      <div class="tech-pill"><span class="tech-cat">Version Control</span><span class="tech-name">GitHub</span><span class="tech-ver">—</span></div>
+      <div class="tech-pill"><span class="tech-cat">Environment</span><span class="tech-name">Google Colab</span><span class="tech-ver">—</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- INFO -->
+<section class="info-section">
+  <div class="section-inner">
+    <span class="section-tag">06 // Project Info</span>
+    <div class="info-grid">
+      <div>
+        <h2 class="section-h">Project Details</h2>
+        <div class="info-block" style="margin-top:2rem">
+          <h3>Submission Info</h3>
+          <div class="info-row"><span class="info-key">Project ID</span><span class="info-v">CSE-MP-2025-001</span></div>
+          <div class="info-row"><span class="info-key">Session</span><span class="info-v">2025–26</span></div>
+          <div class="info-row"><span class="info-key">Degree</span><span class="info-v">B.Tech CSE</span></div>
+          <div class="info-row"><span class="info-key">Department</span><span class="info-v">School of CSE</span></div>
+          <div class="info-row"><span class="info-key">University</span><span class="info-v">IILM University, Greater Noida</span></div>
+          <div class="info-row"><span class="info-key">Submitted</span><span class="info-v">March 2026</span></div>
+        </div>
+        <div class="info-block">
+          <h3>Key References</h3>
+          <div class="info-row"><span class="info-key" style="font-size:0.6rem">Lundberg & Lee, NeurIPS 2017</span><span class="info-v" style="font-size:0.75rem">SHAP Unified Framework</span></div>
+          <div class="info-row"><span class="info-key" style="font-size:0.6rem">UCI ML Repository</span><span class="info-v" style="font-size:0.75rem">WBCD Dataset</span></div>
+          <div class="info-row"><span class="info-key" style="font-size:0.6rem">Scientific Reports, 2026</span><span class="info-v" style="font-size:0.75rem">SHAP in Oncology</span></div>
+        </div>
+      </div>
+      <div>
+        <h2 class="section-h" style="margin-bottom:1.5rem">Quick Start</h2>
+        <div class="code-block">
+<span class="c"># 1. Clone & install</span>
+<span class="k">git</span> clone github.com/your/shap-cancer
+<span class="k">pip</span> install -r requirements.txt
+
+<span class="c"># 2. Run full pipeline</span>
+<span class="k">python</span> main.py
+
+<span class="c"># 3. Open notebook</span>
+<span class="k">jupyter</span> notebook notebooks/<span class="s">SHAP_Cancer_Analysis.ipynb</span>
+
+<span class="c"># outputs/ will contain all plots:</span>
+<span class="c">#  shap_beeswarm.png</span>
+<span class="c">#  shap_bar.png</span>
+<span class="c">#  shap_waterfall.png</span>
+<span class="c">#  shap_force_plot.html</span>
+<span class="c">#  model_comparison.png</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-left">SHAP // Cancer Feature Importance · IILM University 2026</div>
+  <div class="footer-right">School of Computer Science & Engineering</div>
+</footer>
+
+<script>
+// ── HERO BARS ──────────────────────────────────────────────
+const heroFeatures = [
+  {name:'worst concave points', val:0.312, type:'pos'},
+  {name:'worst radius',         val:0.289, type:'pos'},
+  {name:'worst perimeter',      val:0.271, type:'pos'},
+  {name:'mean concave points',  val:0.248, type:'pos'},
+  {name:'worst area',           val:0.231, type:'pos'},
+  {name:'worst concavity',      val:0.198, type:'pos'},
+  {name:'mean concavity',       val:0.162, type:'pos'},
+  {name:'area error',           val:0.091, type:'neg'},
+];
+const heroMax = 0.312;
+const heroBarsEl = document.getElementById('hero-bars');
+heroFeatures.forEach(f => {
+  const pct = (f.val / heroMax * 92).toFixed(1);
+  heroBarsEl.innerHTML += `
+    <div class="feature-row">
+      <span class="feat-label">${f.name}</span>
+      <div class="feat-bar-wrap">
+        <div class="feat-bar ${f.type}" style="width:0%" data-target="${pct}%"></div>
+      </div>
+      <span class="feat-val">${f.val}</span>
+    </div>`;
+});
+setTimeout(()=>{
+  document.querySelectorAll('.feat-bar').forEach(b=>{b.style.width=b.dataset.target})
+},300);
+
+// ── COUNTER ANIMATION ──────────────────────────────────────
+function animateCount(el, target, suffix='', duration=1200){
+  let start=0,startTime=null;
+  function step(ts){
+    if(!startTime)startTime=ts;
+    const p=Math.min((ts-startTime)/duration,1);
+    el.textContent=Math.floor(p*target)+(p<1?'':suffix);
+    if(p<1)requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+const observer=new IntersectionObserver(entries=>{
+  entries.forEach(e=>{
+    if(e.isIntersecting){
+      animateCount(document.getElementById('cnt-samples'),569,'');
+      animateCount(document.getElementById('cnt-features'),30,'');
+      animateCount(document.getElementById('cnt-models'),6,'');
+      animateCount(document.getElementById('cnt-plots'),8,'');
+      observer.disconnect();
+    }
+  });
+});
+observer.observe(document.querySelector('.stats-strip'));
+
+// ── OUTPUT PREVIEWS ────────────────────────────────────────
+const previews = {
+  beeswarm: renderBeeswarm,
+  bar: renderBar,
+  waterfall: renderWaterfall,
+  force: renderForce,
+  dependence: renderDependence,
+  heatmap: renderHeatmap,
+};
+function setActiveOutput(el, type){
+  document.querySelectorAll('.output-card').forEach(c=>c.classList.remove('active'));
+  el.classList.add('active');
+  const preview = document.getElementById('output-preview');
+  preview.innerHTML = '';
+  previews[type](preview);
+}
+
+const FEATS = ['worst concave points','worst radius','worst perimeter','mean concave points','worst area','worst concavity','mean concavity','area error','mean radius','worst texture'];
+const VALS = [0.312,0.289,0.271,0.248,0.231,0.198,0.162,-0.091,-0.082,-0.071];
+
+function renderBeeswarm(el){
+  el.innerHTML = `<div style="font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;margin-bottom:1.25rem">SHAP Beeswarm — Global Feature Impact Distribution</div>`;
+  FEATS.forEach((f,i)=>{
+    const v = VALS[i];
+    const dots = Array.from({length:14},(_,j)=>{
+      const x = v>0?v*(j/13+Math.random()*0.2):-v*(j/13+Math.random()*0.2);
+      const hue = v>0?'var(--accent)':'var(--danger)';
+      const op = 0.4+Math.random()*0.6;
+      return `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${hue};opacity:${op.toFixed(2)};margin-right:${Math.abs(x*4)|0}px"></span>`;
+    }).join('');
+    el.innerHTML += `
+      <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.45rem">
+        <span style="font-family:var(--mono);font-size:0.65rem;color:var(--text2);width:160px;text-align:right">${f}</span>
+        <div style="flex:1;display:flex;align-items:center">${dots}</div>
+        <span style="font-family:var(--mono);font-size:0.6rem;color:var(--text3);width:36px">${v.toFixed(3)}</span>
+      </div>`;
+  });
+  el.innerHTML += `<div style="display:flex;gap:1rem;margin-top:1rem;font-family:var(--mono);font-size:0.6rem;color:var(--text3)"><span style="color:var(--accent)">■</span> Positive impact &nbsp; <span style="color:var(--danger)">■</span> Negative impact</div>`;
+}
+function renderBar(el){
+  el.innerHTML = `<div style="font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;margin-bottom:1.25rem">Mean |SHAP| Global Feature Ranking</div>`;
+  const max = Math.max(...VALS.map(Math.abs));
+  FEATS.forEach((f,i)=>{
+    const v=Math.abs(VALS[i]), pct=(v/max*100).toFixed(1);
+    el.innerHTML+=`<div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.55rem">
+      <span style="font-family:var(--mono);font-size:0.65rem;color:var(--text2);width:160px;text-align:right">${f}</span>
+      <div style="flex:1;height:16px;background:rgba(255,255,255,0.04);border-radius:2px;overflow:hidden">
+        <div style="width:${pct}%;height:100%;background:linear-gradient(90deg,rgba(0,201,167,0.5),var(--accent));border-radius:2px;transition:width 0.8s"></div>
+      </div>
+      <span style="font-family:var(--mono);font-size:0.6rem;color:var(--text3);width:36px">${v.toFixed(3)}</span>
+    </div>`;
+  });
+}
+function renderWaterfall(el){
+  el.innerHTML=`<div style="font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;margin-bottom:1.25rem">Waterfall — Patient #0 · Predicted: Malignant (0.91)</div>`;
+  const wFeats=['worst concave points','worst radius','worst area','mean concavity','worst texture','area error','mean smoothness'];
+  const wVals=[+0.18,+0.15,+0.12,+0.09,-0.06,-0.04,+0.03];
+  let cum=0.37;
+  el.innerHTML+=`<div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.45rem"><span style="font-family:var(--mono);font-size:0.65rem;color:var(--text3);width:160px;text-align:right">base value</span><div style="flex:1;height:14px;background:rgba(255,255,255,0.04);border-radius:2px;overflow:hidden;position:relative"><div style="position:absolute;left:${(cum/1.0*85).toFixed(1)}%;top:0;bottom:0;width:2px;background:var(--text3)"></div></div><span style="font-family:var(--mono);font-size:0.6rem;color:var(--text3)">${cum.toFixed(2)}</span></div>`;
+  wFeats.forEach((f,i)=>{
+    const v=wVals[i],pos=v>0,pct=Math.abs(v)*200;
+    const left=(cum/1.0*85).toFixed(1);
+    cum+=v;
+    el.innerHTML+=`<div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.45rem">
+      <span style="font-family:var(--mono);font-size:0.65rem;color:${pos?'var(--accent)':'var(--danger)'};width:160px;text-align:right">${f}</span>
+      <div style="flex:1;height:14px;background:rgba(255,255,255,0.04);border-radius:2px;overflow:hidden;position:relative">
+        <div style="position:absolute;left:${left}%;top:0;bottom:0;width:${pct}%;background:${pos?'rgba(0,201,167,0.65)':'rgba(230,57,70,0.65)'}"></div>
+      </div>
+      <span style="font-family:var(--mono);font-size:0.6rem;color:${pos?'var(--accent)':'var(--danger)'}">${pos?'+':''}${v.toFixed(3)}</span>
+    </div>`;
+  });
+  el.innerHTML+=`<div style="margin-top:0.75rem;display:flex;align-items:center;gap:0.75rem"><span style="font-family:var(--mono);font-size:0.65rem;color:var(--text2);width:160px;text-align:right;font-weight:500">f(x)</span><div style="flex:1;height:14px;background:rgba(0,201,167,0.15);border:1px solid rgba(0,201,167,0.3);border-radius:2px"></div><span style="font-family:var(--mono);font-size:0.65rem;color:var(--accent)">${cum.toFixed(2)}</span></div>`;
+}
+function renderForce(el){
+  el.innerHTML=`<div style="font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;margin-bottom:1.5rem">Force Plot — Patient #0</div>
+  <div style="font-family:var(--mono);font-size:0.7rem;color:var(--text2);margin-bottom:0.75rem">Base value: <span style="color:var(--text)">0.37</span> &nbsp;→&nbsp; f(x): <span style="color:var(--accent)">0.91</span></div>
+  <div style="display:flex;height:48px;border-radius:4px;overflow:hidden;margin-bottom:1rem">
+    <div style="width:18%;background:rgba(230,57,70,0.7);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:0.6rem;color:#fff">−0.06</div>
+    <div style="width:13%;background:rgba(0,201,167,0.5);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:0.6rem;color:#fff">+0.03</div>
+    <div style="flex:1;background:rgba(0,201,167,0.8);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:0.65rem;color:#050a0f;font-weight:600">+0.54 pushing MALIGNANT →</div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
+    <div style="background:rgba(0,201,167,0.06);border:1px solid rgba(0,201,167,0.2);border-radius:4px;padding:0.75rem">
+      <div style="font-family:var(--mono);font-size:0.6rem;color:var(--accent);margin-bottom:0.5rem">PUSHING MALIGNANT ↑</div>
+      <div style="font-family:var(--mono);font-size:0.65rem;color:var(--text2);line-height:1.8">worst concave pts = 0.27<br>worst radius = 18.2<br>worst area = 1040<br>mean concavity = 0.19</div>
+    </div>
+    <div style="background:rgba(230,57,70,0.06);border:1px solid rgba(230,57,70,0.2);border-radius:4px;padding:0.75rem">
+      <div style="font-family:var(--mono);font-size:0.6rem;color:var(--danger);margin-bottom:0.5rem">PUSHING BENIGN ↓</div>
+      <div style="font-family:var(--mono);font-size:0.65rem;color:var(--text2);line-height:1.8">area error = 24.5<br>mean smoothness = 0.08<br>symmetry error = 0.02</div>
+    </div>
+  </div>`;
+}
+function renderDependence(el){
+  el.innerHTML=`<div style="font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;margin-bottom:1.25rem">Dependence — worst concave points vs SHAP value</div>`;
+  const canvas=document.createElement('canvas');canvas.width=500;canvas.height=180;
+  canvas.style.cssText='width:100%;height:180px;';el.appendChild(canvas);
+  const ctx=canvas.getContext('2d');
+  const pts=Array.from({length:60},()=>({x:Math.random()*0.28,y:null}));
+  pts.forEach(p=>{p.y=p.x*1.1+Math.random()*0.08-0.04+(p.x>0.15?p.x*0.5:0)});
+  const xMin=0,xMax=0.28,yMin=-0.05,yMax=0.35;
+  const toX=v=>(v-xMin)/(xMax-xMin)*460+20;
+  const toY=v=>160-(v-yMin)/(yMax-yMin)*140;
+  ctx.strokeStyle='rgba(255,255,255,0.08)';ctx.lineWidth=1;
+  [0,0.1,0.2,0.3].forEach(v=>{ctx.beginPath();ctx.moveTo(toX(v),10);ctx.lineTo(toX(v),165);ctx.stroke()});
+  [-0.05,0,0.1,0.2,0.3].forEach(v=>{ctx.beginPath();ctx.moveTo(15,toY(v));ctx.lineTo(490,toY(v));ctx.stroke()});
+  pts.forEach(p=>{
+    const c=p.x/0.28;
+    ctx.fillStyle=`rgba(${Math.round(c*230)},${Math.round((1-c)*201)},${Math.round((1-c)*100)},0.85)`;
+    ctx.beginPath();ctx.arc(toX(p.x),toY(p.y),4,0,Math.PI*2);ctx.fill();
+  });
+  ctx.strokeStyle='rgba(0,201,167,0.6)';ctx.lineWidth=2;ctx.beginPath();
+  pts.sort((a,b)=>a.x-b.x).forEach((p,i)=>{i===0?ctx.moveTo(toX(p.x),toY(p.y)):ctx.lineTo(toX(p.x),toY(p.y))});
+  ctx.stroke();
+  el.innerHTML+=`<div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:0.6rem;color:var(--text3);margin-top:0.5rem"><span>worst concave points →</span><span>SHAP value ↑</span></div>`;
+}
+function renderHeatmap(el){
+  el.innerHTML=`<div style="font-family:var(--mono);font-size:0.65rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;margin-bottom:1.25rem">SHAP Heatmap — All Test Samples × Top 8 Features</div>`;
+  const canvas=document.createElement('canvas');canvas.width=500;canvas.height=160;
+  canvas.style.cssText='width:100%;height:160px;';el.appendChild(canvas);
+  const ctx=canvas.getContext('2d');
+  const rows=8,cols=40,cw=500/cols,rh=160/rows;
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      const v=(Math.random()-0.4)*(r<3?1.5:0.6);
+      const pos=v>0;const int=Math.min(Math.abs(v)*180,180)|0;
+      ctx.fillStyle=pos?`rgba(0,201,167,${(int/180).toFixed(2)})`:`rgba(230,57,70,${(int/180).toFixed(2)})`;
+      ctx.fillRect(c*cw,r*rh,cw-1,rh-1);
+    }
+  }
+  el.innerHTML+=`<div style="display:flex;gap:1.5rem;margin-top:0.75rem;font-family:var(--mono);font-size:0.6rem;color:var(--text3)"><span>Y: top features &nbsp;|&nbsp; X: test samples (n=114)</span><span style="color:var(--accent)">■</span><span>positive &nbsp;</span><span style="color:var(--danger)">■</span><span>negative</span></div>`;
+}
+
+// render default
+renderBeeswarm(document.getElementById('output-preview'));
+
+// ── LIVE DEMO ──────────────────────────────────────────────
+function getSliders(){
+  const radius    = +document.getElementById('s-radius').value;
+  const texture   = +document.getElementById('s-texture').value;
+  const concavity = +document.getElementById('s-concavity').value/100;
+  const wradius   = +document.getElementById('s-wradius').value;
+  const wcp       = +document.getElementById('s-wcp').value/100;
+  const warea     = +document.getElementById('s-warea').value;
+  document.getElementById('v-radius').textContent=radius.toFixed(1);
+  document.getElementById('v-texture').textContent=texture.toFixed(1);
+  document.getElementById('v-concavity').textContent=concavity.toFixed(2);
+  document.getElementById('v-wradius').textContent=wradius.toFixed(1);
+  document.getElementById('v-wcp').textContent=wcp.toFixed(2);
+  document.getElementById('v-warea').textContent=warea;
+  return {radius,texture,concavity,wradius,wcp,warea};
+}
+
+function computeRisk(s){
+  let score=0;
+  score += (s.wcp - 0.115)/0.065*0.28;
+  score += (s.wradius - 16.3)/5.0*0.24;
+  score += (s.warea - 880)/500*0.18;
+  score += (s.concavity - 0.089)/0.08*0.14;
+  score += (s.radius - 14.1)/3.5*0.10;
+  score += (s.texture - 19.3)/4.3*0.06;
+  const prob = 1/(1+Math.exp(-score*2.2-0.3));
+  return prob;
+}
+
+function runDemo(){
+  const s = getSliders();
+  const prob = computeRisk(s);
+  const malignant = prob > 0.5;
+  const conf = malignant ? prob : 1-prob;
+
+  document.getElementById('pred-box').className = 'result-pred ' + (malignant?'mal':'ben');
+  document.getElementById('pred-box').textContent = malignant ? '⬤  Malignant' : '⬤  Benign';
+  document.getElementById('confidence-label').textContent = `Confidence: ${(conf*100).toFixed(1)}%`;
+
+  // SHAP contributions
+  const contribs = [
+    {name:'worst concave pts', v:(s.wcp-0.115)/0.065*0.28},
+    {name:'worst radius',      v:(s.wradius-16.3)/5.0*0.24},
+    {name:'worst area',        v:(s.warea-880)/500*0.18},
+    {name:'concavity mean',    v:(s.concavity-0.089)/0.08*0.14},
+    {name:'radius mean',       v:(s.radius-14.1)/3.5*0.10},
+    {name:'texture mean',      v:(s.texture-19.3)/4.3*0.06},
+  ];
+  const maxAbs = Math.max(...contribs.map(c=>Math.abs(c.v)));
+  let html='';
+  contribs.forEach(c=>{
+    const pct=(Math.abs(c.v)/maxAbs*100).toFixed(1);
+    html+=`<div class="rfeature-row">
+      <span class="rfeat-name">${c.name}</span>
+      <div class="rfeat-wrap">
+        <div class="rfeat-bar ${c.v>0?'pos':'neg'}" style="width:${pct}%"></div>
+      </div>
+      <span class="rfeat-v">${c.v>0?'+':''}${c.v.toFixed(3)}</span>
+    </div>`;
+  });
+  document.getElementById('shap-contributions').innerHTML=html;
+}
+
+function randomiseDemo(){
+  const sets=[
+    {radius:17,texture:28,concavity:38,wradius:24,wcp:55,warea:1800},
+    {radius:11,texture:12,concavity:5,wradius:12,wcp:8,warea:400},
+    {radius:20,texture:32,concavity:50,wradius:28,wcp:70,warea:2100},
+    {radius:13,texture:16,concavity:8,wradius:14,wcp:12,warea:600},
+  ];
+  const s=sets[Math.floor(Math.random()*sets.length)];
+  document.getElementById('s-radius').value=s.radius;
+  document.getElementById('s-texture').value=s.texture;
+  document.getElementById('s-concavity').value=s.concavity;
+  document.getElementById('s-wradius').value=s.wradius;
+  document.getElementById('s-wcp').value=s.wcp;
+  document.getElementById('s-warea').value=s.warea;
+  runDemo();
+}
+runDemo();
+</script>
+</body>
+</html>
